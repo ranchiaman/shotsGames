@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Water Shots Game</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(to bottom, #87CEEB, #1E90FF);
+            font-family: Arial, sans-serif;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            height: 100vh;
+            max-height: 600px;
+            background-color: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.2);
+            touch-action: none;
+        }
+
+        @media (max-width: 768px) {
+            #gameContainer {
+                width: 100%;
+                height: 100vh;
+                max-height: none;
+                border-radius: 0;
+            }
+        }
+
+        #gameCanvas {
+            border-radius: 10px;
+        }
+
+        #scoreDisplay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 24px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        #livesDisplay {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: white;
+            font-size: 24px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        .heart {
+            color: #ff4444;
+            margin-left: 5px;
+        }
+
+        #gameOver {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: white;
+            background-color: rgba(0, 0, 0, 0.8);
+            padding: 20px;
+            border-radius: 10px;
+        }
+
+        #restartButton {
+            padding: 10px 20px;
+            font-size: 18px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+
+        #restartButton:hover {
+            background-color: #45a049;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="scoreDisplay">Score: 0</div>
+        <div id="livesDisplay">Lives: ❤️❤️❤️</div>
+        <div id="gameOver">
+            <h2>Game Over!</h2>
+            <p>Final Score: <span id="finalScore">0</span></p>
+            <button id="restartButton">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const livesDisplay = document.getElementById('livesDisplay');
+        const gameOverScreen = document.getElementById('gameOver');
+        const finalScoreDisplay = document.getElementById('finalScore');
+        const restartButton = document.getElementById('restartButton');
+
+        // Set canvas size
+        function resizeCanvas() {
+            canvas.width = gameContainer.clientWidth;
+            canvas.height = gameContainer.clientHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Game variables
+        let score = 0;
+        let lives = 3;
+        let gameActive = true;
+        let waterDrops = [];
+        let targets = [];
+        let particles = [];
+
+        // Player water gun
+        const waterGun = {
+            x: canvas.width / 2,
+            y: canvas.height - 50,
+            angle: 0
+        };
+
+        // Game classes
+        class WaterDrop {
+            constructor(x, y, angle) {
+                this.x = x;
+                this.y = y;
+                this.radius = window.innerWidth < 768 ? 4 : 5;
+                this.speed = window.innerWidth < 768 ? 12 : 15;
+                this.dx = Math.sin(angle) * this.speed;
+                this.dy = -Math.cos(angle) * this.speed;
+            }
+
+            update() {
+                this.x += this.dx;
+                this.y += this.dy;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = '#00f';
+                ctx.fill();
+                ctx.closePath();
+            }
+        }
+
+        class Target {
+            constructor() {
+                // Adjust target size based on screen size
+                this.radius = window.innerWidth < 768 ? 15 : 20;
+                this.x = Math.random() * (canvas.width - 2 * this.radius) + this.radius;
+                this.y = -this.radius;
+                this.speed = (window.innerWidth < 768 ? 1.5 : 2) + Math.random() * 2;
+                this.color = `hsl(${Math.random() * 360}, 70%, 50%)`;
+            }
+
+            update() {
+                this.y += this.speed;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.closePath();
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.radius = Math.random() * 3;
+                this.dx = (Math.random() - 0.5) * 8;
+                this.dy = (Math.random() - 0.5) * 8;
+                this.alpha = 1;
+            }
+
+            update() {
+                this.x += this.dx;
+                this.y += this.dy;
+                this.alpha -= 0.02;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.closePath();
+                ctx.restore();
+            }
+        }
+
+        // Event listeners for both mouse and touch
+        function handlePointerMove(e) {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.clientX || (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
+            const clientY = e.clientY || (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
+            const pointerX = clientX - rect.left;
+            const pointerY = clientY - rect.top;
+            
+            // Calculate angle between water gun and pointer
+            waterGun.angle = Math.atan2(pointerX - waterGun.x, -(pointerY - waterGun.y));
+        }
+
+        function handlePointerStart(e) {
+            e.preventDefault();
+            if (gameActive) {
+                waterDrops.push(new WaterDrop(waterGun.x, waterGun.y, waterGun.angle));
+            }
+        }
+
+        // Mouse events
+        canvas.addEventListener('mousemove', handlePointerMove);
+        canvas.addEventListener('click', handlePointerStart);
+
+        // Touch events
+        canvas.addEventListener('touchstart', handlePointerStart);
+        canvas.addEventListener('touchmove', handlePointerMove);
+
+        // Prevent default touch behaviors
+        document.body.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+        document.body.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+        document.body.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
+
+        restartButton.addEventListener('click', () => {
+            gameActive = true;
+            score = 0;
+            lives = 3;
+            waterDrops = [];
+            targets = [];
+            particles = [];
+            gameOverScreen.style.display = 'none';
+            scoreDisplay.textContent = `Score: ${score}`;
+            updateLivesDisplay();
+            animate();
+        });
+
+        // Game functions
+        function spawnTarget() {
+            if (Math.random() < 0.02) {
+                targets.push(new Target());
+            }
+        }
+
+        function checkCollisions() {
+            for (let i = waterDrops.length - 1; i >= 0; i--) {
+                for (let j = targets.length - 1; j >= 0; j--) {
+                    const dx = waterDrops[i].x - targets[j].x;
+                    const dy = waterDrops[i].y - targets[j].y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < waterDrops[i].radius + targets[j].radius) {
+                        // Create explosion particles
+                        for (let k = 0; k < 10; k++) {
+                            particles.push(new Particle(targets[j].x, targets[j].y, targets[j].color));
+                        }
+
+                        waterDrops.splice(i, 1);
+                        targets.splice(j, 1);
+                        score += 10;
+                        scoreDisplay.textContent = `Score: ${score}`;
+                        break;
+                    }
+                }
+            }
+        }
+
+        function drawWaterGun() {
+            ctx.save();
+            ctx.translate(waterGun.x, waterGun.y);
+            ctx.rotate(waterGun.angle);
+            
+            // Adjust gun size based on screen size
+            const scale = window.innerWidth < 768 ? 0.8 : 1;
+            
+            // Draw gun body
+            ctx.fillStyle = '#333';
+            ctx.fillRect(-5 * scale, -20 * scale, 10 * scale, 30 * scale);
+            
+            // Draw gun handle
+            ctx.fillRect(-8 * scale, 0, 16 * scale, 15 * scale);
+            
+            ctx.restore();
+        }
+
+        function checkGameOver() {
+            for (let i = targets.length - 1; i >= 0; i--) {
+                if (targets[i].y > canvas.height + targets[i].radius) {
+                    lives--;
+                    targets.splice(i, 1);
+                    updateLivesDisplay();
+                    
+                    if (lives <= 0) {
+                        gameActive = false;
+                        gameOverScreen.style.display = 'block';
+                        finalScoreDisplay.textContent = score;
+                        return;
+                    }
+                }
+            }
+        }
+
+        function updateLivesDisplay() {
+            livesDisplay.textContent = 'Lives: ' + '❤️'.repeat(lives);
+        }
+
+        function animate() {
+            if (!gameActive) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Update and draw water drops
+            for (let i = waterDrops.length - 1; i >= 0; i--) {
+                waterDrops[i].update();
+                waterDrops[i].draw();
+                
+                if (waterDrops[i].y < -10 || waterDrops[i].y > canvas.height + 10 ||
+                    waterDrops[i].x < -10 || waterDrops[i].x > canvas.width + 10) {
+                    waterDrops.splice(i, 1);
+                }
+            }
+
+            // Update and draw targets
+            for (let i = targets.length - 1; i >= 0; i--) {
+                targets[i].update();
+                targets[i].draw();
+            }
+
+            // Update and draw particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].update();
+                particles[i].draw();
+                
+                if (particles[i].alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            drawWaterGun();
+            spawnTarget();
+            checkCollisions();
+            checkGameOver();
+
+            requestAnimationFrame(animate);
+        }
+
+        // Start the game
+        animate();
+    </script>
+</body>
+</html>
